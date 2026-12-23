@@ -557,6 +557,100 @@ describe("checkProvider", () => {
     expect(headers.get("authorization")).toBe("Bearer custom-token");
   });
 
+  it("sends the official Codex User-Agent for OpenAI probes", async () => {
+    const fetcher = vi.fn(async () =>
+      jsonResponse({ choices: [{ message: { content: "8" } }] })
+    );
+
+    await checkProvider(baseConfig, {
+      challenge,
+      fetcher,
+      measurePing: async () => null,
+      now: () => 1_000,
+    });
+
+    const [, init] = getFetchCall(fetcher);
+    const headers = init.headers as Headers;
+    expect(headers.get("user-agent")).toBe(
+      "codex_cli_rs/0.180.0 (Ubuntu 22.4.0; x86_64) xterm-256color"
+    );
+  });
+
+  it("sends the default check-cx User-Agent for Gemini probes", async () => {
+    const fetcher = vi.fn(async () =>
+      jsonResponse({
+        candidates: [{ content: { parts: [{ text: "8" }] } }],
+      })
+    );
+
+    await checkProvider(
+      {
+        ...baseConfig,
+        type: "gemini",
+        endpoint:
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent",
+        model: "gemini-pro",
+      },
+      {
+        challenge,
+        fetcher,
+        measurePing: async () => null,
+        now: () => 1_000,
+      }
+    );
+
+    const [, init] = getFetchCall(fetcher);
+    const headers = init.headers as Headers;
+    expect(headers.get("user-agent")).toBe("check-cx/0.1.0");
+  });
+
+  it("keeps the official Claude Code User-Agent for Anthropic probes", async () => {
+    const fetcher = vi.fn(async () =>
+      jsonResponse({ content: [{ type: "text", text: "8" }] })
+    );
+
+    await checkProvider(
+      {
+        ...baseConfig,
+        type: "anthropic",
+        model: "claude-3-5-haiku",
+      },
+      {
+        challenge,
+        fetcher,
+        measurePing: async () => null,
+        now: () => 1_000,
+      }
+    );
+
+    const [, init] = getFetchCall(fetcher);
+    const headers = init.headers as Headers;
+    expect(headers.get("user-agent")).toBe("claude-cli/2.1.326 (external, cli)");
+  });
+
+  it("lets custom request headers override the default User-Agent", async () => {
+    const fetcher = vi.fn(async () =>
+      jsonResponse({ choices: [{ message: { content: "8" } }] })
+    );
+
+    await checkProvider(
+      {
+        ...baseConfig,
+        requestHeaders: { "User-Agent": "custom-agent/1.0" },
+      },
+      {
+        challenge,
+        fetcher,
+        measurePing: async () => null,
+        now: () => 1_000,
+      }
+    );
+
+    const [, init] = getFetchCall(fetcher);
+    const headers = init.headers as Headers;
+    expect(headers.get("user-agent")).toBe("custom-agent/1.0");
+  });
+
   it("prevents metadata from overriding generated Anthropic challenge fields", async () => {
     const fetcher = vi.fn(async () =>
       jsonResponse({ content: [{ type: "text", text: "8" }] })
@@ -938,6 +1032,7 @@ describe("checkProvider", () => {
 
     expect(sent).toContain("Host: www.example.com");
     expect(sent).toContain("POST /v1/responses HTTP/1.1");
+    expect(sent).toContain("user-agent: codex_cli_rs/0.180.0 (Ubuntu 22.4.0; x86_64) xterm-256color");
     expect(sent).toContain("authorization: Bearer secret");
     expect(result.status).toBe("operational");
     expect(result.logMessage).toBe("Hi.");
