@@ -72,6 +72,22 @@ function buildBaseResult(
 }
 
 /**
+ * 默认探活 User-Agent。Cloudflare Workers 出站请求默认不带 UA，
+ * 保留旧版取值便于上游识别状态检测流量；用户可通过 requestHeaders 覆盖。
+ */
+const DEFAULT_PROBE_USER_AGENT = "check-cx/0.1.0";
+
+/**
+ * 官方 Codex CLI 客户端 UA。
+ *
+ * 部分上游中转（如 su8.codes）按 UA 是否以 codex_ / codex- 开头识别 Codex
+ * 客户端，非官方 UA 不会被按 Codex 请求归一化或透传。真实 OpenAI 上游同样
+ * 接受该 UA，因此对 OpenAI 探活默认带上；用户可通过 requestHeaders 覆盖。
+ */
+const OPENAI_PROBE_USER_AGENT =
+  "codex_cli_rs/0.180.0 (Ubuntu 22.4.0; x86_64) xterm-256color";
+
+/**
  * 官方 Claude Code 客户端指纹请求头。
  *
  * 部分上游中转（如 su8.codes）要求 Anthropic 请求看起来由官方
@@ -135,6 +151,7 @@ function buildAnthropicProbeMetadata(): { user_id: string } {
 function buildHeaders(config: WorkerProviderConfig): Headers {
   const headers = new Headers();
   headers.set("content-type", "application/json");
+  headers.set("user-agent", DEFAULT_PROBE_USER_AGENT);
 
   if (config.type === "anthropic") {
     headers.set("x-api-key", config.apiKey);
@@ -144,6 +161,9 @@ function buildHeaders(config: WorkerProviderConfig): Headers {
       headers.set(key, value);
     }
   } else if (config.type === "openai" || isOpenAICompatibleGemini(config)) {
+    if (config.type === "openai") {
+      headers.set("user-agent", OPENAI_PROBE_USER_AGENT);
+    }
     headers.set("authorization", `Bearer ${config.apiKey}`);
   }
 
